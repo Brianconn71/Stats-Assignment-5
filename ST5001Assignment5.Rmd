@@ -13,6 +13,7 @@ library(ggpubr)
 library(infer)
 library(dplyr)
 library(table1)
+library(car)
 library(tolerance)
 library(GGally)
 library(tidyverse)
@@ -73,6 +74,19 @@ ggplot(clothing_data, aes(x=Card, y=Amount)) +
   geom_boxplot() +
   labs(title="Amount spent per Card ownership",
        x="Has a card?", y="Amount spent (eur)")
+```
+
+
+```{r}
+# Maximal model with all features
+fullModel <- lm(Amount ~ ., data=clothing_data)
+summary(fullModel)
+```
+
+```{r}
+# Variance inflation Factors
+# If value is above 5 it implies multicollineraity
+vif(fullModel)
 ```
 
 
