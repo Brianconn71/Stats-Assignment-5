@@ -11,11 +11,11 @@ library(tidyverse)
 library(ggridges)
 library(viridis)
 library(ggpubr)
-library(infer)
 library(table1)
 library(car)
-library(tolerance)
 library(GGally)
+library(leaps)
+library(glmnet)
 theme_set(theme_bw())
 ```
 
@@ -72,7 +72,7 @@ round(cor(select(clothing_data, -Card)), 2)
 ggplot(clothing_data, aes(x=Card, y=Amount)) +
   geom_boxplot() +
   labs(title="Amount spent per Card ownership",
-       x="Has a card?", y="Amount spent (eur)")
+       x="Has a card?", y="Amount spent (units)")
 ```
 
 
