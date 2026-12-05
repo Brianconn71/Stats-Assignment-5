@@ -14,6 +14,7 @@ library(infer)
 library(dplyr)
 library(table1)
 library(tolerance)
+library(GGally)
 library(tidyverse)
 theme_set(theme_bw())
 ```
@@ -42,12 +43,36 @@ clothing_data <- clothing_data %>%
   filter(!Amount %in% c(0, 1506000))
 
 # confirming that we have now got 56 rows of data after removing 3 empty amount values and the 1 mistake from original dataset..
-nrow(clothing_data)
+countOfRows <- nrow(clothing_data)
 ```
 
 
 ```{r}
-# Card column is a binary value of 0 or 1 so we need to store it as a factor
-clothing_data <- clothing_data
+# Card column is a binary value of 0 or 1 so we need to store it as a categorical factor of es or No
+clothing_data <- clothing_data %>% mutate(Card = factor(Card, levels = c(0, 1), labels= c("No", "Yes")))
+
+# Doing another summary of the data to ensure the 0 and 1 values from the Card column have been transformed into Yes and No answers.
+summary(clothing_data)
 ```
+
+
+```{r}
+# do a matrix plot of all available variables
+ggpairs(clothing_data, title="Pairwise relationships with the clothing data variables with a 56 count of rows")
+```
+
+
+```{r}
+# Correlation matrix of numeric variables
+round(cor(select(clothing_data, -Card)), 2)
+```
+
+```{r}
+# Amount spent per card ownership
+ggplot(clothing_data, aes(x=Card, y=Amount)) +
+  geom_boxplot() +
+  labs(title="Amount spent per Card ownership",
+       x="Has a card?", y="Amount spent (eur)")
+```
+
 
