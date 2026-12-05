@@ -7,16 +7,15 @@ output: html_document
 
 ```{r}
 # Adding required libraries
+library(tidyverse)
 library(ggridges)
 library(viridis)
 library(ggpubr)
 library(infer)
-library(dplyr)
 library(table1)
 library(car)
 library(tolerance)
 library(GGally)
-library(tidyverse)
 theme_set(theme_bw())
 ```
 
