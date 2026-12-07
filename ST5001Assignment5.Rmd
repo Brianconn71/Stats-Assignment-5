@@ -88,4 +88,158 @@ summary(fullModel)
 vif(fullModel)
 ```
 
+### Subset
+```{r}
+bestSubSet <- regsubsets(Amount ~ ., data = clothing_data, nvmax=6)
+subSetSummary <- summary(bestSubSet)
+
+# this will tell us whih features are in the best model of each size
+subSetSummary$which
+
+# regsubsets doesnt give AIC so we now need to refit each bestmodel with lm so we can get 
+# AIC on the same scale as step output
+bestAIC <- sapply(1:6, function(k) {
+  vars <- names(which(subSetSummary$which[k, -1]))
+  vars <- sub("CardYes", "Card", vars)
+  AIC(lm(reformulate(vars, response="Amount"), data = clothing_data))
+})
+
+# construct a dataframe of values for comparison
+bestTable <- tibble(
+  size = 1:6,
+  R2 = round(subSetSummary$rsq, 4),
+  adjustedR2 = round(subSetSummary$adjr2, 4),
+  Cp = round(subSetSummary$cp, 4),
+  BIC = round(subSetSummary$bic, 4),
+  AIC = round(bestAIC, 4),
+)
+bestTable
+
+# what size is preferable to each
+c(adjustedR2 = which.max(subSetSummary$adjr2),
+  Cp = which.min(subSetSummary$cp),
+  BIC = which.min(subSetSummary$bic),
+  AIC = which.min(bestAIC))
+
+
+# now plotting against the model size
+bestTable %>%
+  pivot_longer(-size, names_to="criterion", values_to="value") %>%
+  ggplot(aes(x = size, y = value)) +
+  geom_line() + geom_point() +
+  facet_wrap(~ criterion, scales = "free_y") +
+  labs(title="Best subset regression", x = "Number of features", y = "Value")
+```
+
+
+```{r}
+## Get all p[ossible regressions
+## we need to fit them all 2^6 which is 64 models and then rank.
+features <- setdiff(names(clothing_data), "Amount")
+
+allFormulas <- c("Amount ~ 1",
+                 unlist(lapply(1:length(features), function(k)
+                   combn(features, k, FUN = function(v) paste("Amount ~", paste(v, collapse = " + "))))))
+
+allModels = map_dfr(allFormulas, function(f){
+  fit <- lm(as.formula(f), data = clothing_data)
+  tibble(model = f,
+         p = length(coef(fit)) - 1,
+         adjustedR2 = summary(fit)$adj.r.squared,
+         AIC = AIC(fit),
+         BIC = BIC(fit))
+})
+# now get the top 10for the criterions
+allModels %>% arrange(AIC) %>%head(10)
+allModels %>% arrange(BIC) %>%head(10)
+allModels %>% arrange(desc(adjustedR2)) %>%head(10)
+
+```
+
+```{r}
+# now using the stepwise methods 
+nullModel <- lm(Amount ~ 1, data = clothing_data)
+fullScope <- formula(fullModel)
+
+# Backward: start with fullmodel and drop one feature at a time.
+backModel <- step(fullModel, direction="backward")
+
+# Forward - start with intercept only and add one feature at a time
+forwardModel <- step(nullModel, scope = fullScope, direction = "forward")
+
+# backwards stepwise: start with full model and then drop or possibly readd a feature each step
+backStepModel <- step(fullModel, scope = fullScope, direction = "both")
+
+# Forward stepwise model: start with intercept only and add or drop a feature at each step
+forwardStepModel <- step(nullModel, scope = fullScope, direction = "both")
+
+# summary of each path taken and where it has ended
+backModel$anova
+forwardModel$anova
+backStepModel$anova
+forwardStepModel$anova
+
+formula(backModel)
+formula(forwardModel)
+formula(backStepModel)
+formula(forwardStepModel)
+
+```
+
+
+```{r}
+# Lasso Regression (alpha = 1) with 10-fold cross validation
+# glmnet needs a numeric matrix: model.matrix turns Card into a CardYes dummy.
+# [, -1] drops the intercept column and glmnet adds its own one.
+x <- model.matrix(Amount ~ ., data = clothing_data)[,-1]
+y <- clothing_data$Amount
+
+# Get the coeff paths which show how coefficient shrinks to 0 as lambda expands
+lassoFit <- glmnet(x, y, alpha = 1)
+plot(lassoFit, xvar="lambda", label=TRUE)
+title("Lasso coeff paths", line=3)
+
+# A cross validation fold is random so I first must set the seed which I will set as my student number for this assignment purposes.
+set.seed(25105688)
+cvLasso <- cv.glmnet(x, y, alpha=1, nfolds=10)
+plot(cvLasso)
+title("10-fold CV error for the lasso", line = 3)
+
+c(lambda.min = cvLasso$lambda.min, lambda.1se = cvLasso$lambda.1se)
+
+# get the coeffs at both lambdas
+coef(cvLasso, s="lambda.1se")
+coef(cvLasso, s="lambda.min")
+
+# now to compare with least squares (lambda=0)
+cbind(LeastSquares = coef(fullModel),
+      lasso1se = as.vector(coef(cvLasso, s= "lambda.1se")),
+      lassoMin = as.vector(coef(cvLasso, s = "lambda.min")))
+```
+
+
+```{r}
+# Now, we need to check the subsets picked and do a side by side comparison of this
+lassoVars <- function(s) {
+  b <- coef(cvLasso, s = s)[-1, 1]
+  sub("CardYes", "Card", names(b)[b != 0])
+}
+bestAICVars <- sub("CardYes", "Card",
+                   names(which(subSetSummary$which[which.min(bestAIC), -1])))
+
+selected <- list(
+  bestSubset_AIC = bestAICVars,
+  Backwards = attr(terms(backModel), "term.labels"),
+  Forwards = attr(terms(forwardModel), "term.labels"),
+  BackwardStepWise = attr(terms(backStepModel), "term.labels"),
+  ForwardStepWise = attr(terms(forwardStepModel), "term.labels"),
+  lasso_1se = lassoVars("lambda.1se"),
+  lasso_min = lassoVars("lambda.min")
+)
+
+# 1 = feature not included by method
+sapply(selected, function(v) as.integer(features %in% v)) %>%
+  `rownames<-`(features)
+
+```
 
