@@ -278,83 +278,74 @@ ggplot(diagnostics, aes(x=fitted, y=residual)) +
   geom_smooth(method="loess", se=FALSE, formula = y ~ x) +
   labs(title="Residuals vs Fitted", x= "Fitted Amount (Units)", y="Residual (Units)")
 
-# Residuals against every feature
-
-
-# ======================================================================
-# 3b. Residual diagnostics for the LINE assumptions (Weeks 9.5, 10.4)
-# ======================================================================
- 
-# (2) Residuals vs EVERY feature, included or not (Week 10.4)
-#     Curve against an included feature -> consider a quadratic term
-#     Pattern against an excluded feature -> association the model has missed
-diag_data %>%
+# Residuals against every feature wheteher included or not.
+# if the curve is against an included feature then consider a quadraatic term
+# if the pattern is against an excluded feature then there is an association which the model has missed.
+diagnostics %>%
   select(residual, Recency, Freq12, Dollar12, Freq24, Dollar24) %>%
-  pivot_longer(-residual, names_to = "feature", values_to = "value") %>%
+  pivot_longer(-residual, names_to="feature", values_to="value")%>%
   ggplot(aes(x = value, y = residual)) +
   geom_point() +
-  geom_hline(yintercept = 0, linetype = "dashed") +
-  geom_smooth(method = "loess", se = FALSE, formula = y ~ x) +
-  facet_wrap(~ feature, scales = "free_x") +
-  labs(title = "Residuals vs each feature", x = "Feature value", y = "Residual ($)")
- 
-ggplot(diag_data, aes(x = Card, y = residual)) +
+  geom_hline(yintercept = 0, linetype="dashed") + 
+  geom_smooth(method="loess", se=FALSE, formula = y -x) +
+  facet_wrap(~ feature, scales="free_x") +
+  labs(title="Residuals v every other feature", x="Feature value", y="Residuals (units)")
+
+ggplot(diagnostics, aes(x=Card, y=residual)) +
   geom_boxplot() +
-  geom_hline(yintercept = 0, linetype = "dashed") +
-  labs(title = "Residuals by card ownership",
-       x = "Has private-label card", y = "Residual ($)")
- 
-# (3) Normality: histogram of residuals (symmetric and bell-shaped?)
-ggplot(diag_data, aes(x = residual)) +
-  geom_histogram(bins = 15, colour = "white") +
-  labs(title = "Histogram of residuals", x = "Residual ($)", y = "Count")
- 
-# (4) Independence: residuals in observation order (any runs or trend?)
-#     Also comment on how the sample was collected (random sample of customers).
-ggplot(diag_data, aes(x = obs, y = residual)) +
-  geom_point() + geom_line(alpha = 0.4) +
-  geom_hline(yintercept = 0, linetype = "dashed") +
-  labs(title = "Residuals in observation order",
-       x = "Observation number", y = "Residual ($)")
- 
-# Customers the model fits worst: check they are genuine (not data errors)
-diag_data %>% arrange(desc(abs(residual))) %>% head(3)
- 
-# ======================================================================
-# 3c. Quadratic check (Week 10.5, and the hint in the brief)
-# Only keep it if the plots in 3b show curvature AND the term is significant.
-# Hierarchical principle: keep Dollar12 if Dollar12^2 is included.
-# ======================================================================
-quadModel <- lm(Amount ~ Freq12 + Dollar12 + I(Dollar12^2), data = clothing_data)
-summary(quadModel)    # look at the p-value of I(Dollar12^2) and the change in adj R2
- 
-# ======================================================================
-# 3d. Predictive performance (Weeks 9.5, 12.3)
-# ======================================================================
-# R2 and se from 3a describe the fit on the training data.
-# For prediction on new data, use a 60:40 training/testing split (Week 12.3)
-# and compare the testing MSE of the final and full models.
-set.seed(25105688)
-train_rows <- sample(nrow(clothing_data), size = round(0.6 * nrow(clothing_data)))
-train_data <- clothing_data[train_rows, ]
-test_data  <- clothing_data[-train_rows, ]
- 
-final_train <- lm(formula(finalModel), data = train_data)
-full_train  <- lm(Amount ~ ., data = train_data)
- 
-mse <- function(fit, data) mean((data$Amount - predict(fit, newdata = data))^2)
-tibble(model     = c("Final", "Full (6 features)"),
-       trainMSE  = c(mse(final_train, train_data), mse(full_train, train_data)),
-       testMSE   = c(mse(final_train, test_data),  mse(full_train, test_data)))
-# Note: with only 22 test customers the split is noisy. Try a few other seeds
-# to see how much the testing MSE moves (the course flags this in Week 12.4).
- 
-# Observed vs fitted: points on the dashed line = perfect prediction
-ggplot(diag_data, aes(x = fitted, y = Amount)) +
-  geom_point() +
-  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
-  labs(title = "Observed vs fitted Amount, final model",
-       x = "Fitted Amount ($)", y = "Observed Amount ($)")
+  geom_hline(yintercept=0, linetype="dashed") +
+  labs(title="Residual by card",
+       x= "Has private card", y="Residual (units)")
+
+# we need to get the normality the histogram of residuals
+ggplot(diagnostics, aes(x=residual)) +
+  geom_histogram(bins=15, colour = "blue") +
+  labs(title="Histogram of Residuals", y="Count", x="Residuals (units)")
+
+# Independence show residuals in observation order
+  ggplot(diagnostics, aes(x=obs, y=residual)) +
+    geom_point() + geom_line(alpha=0.4) +
+    geom_hline(yintercept=0, linetype="dashed") + 
+    labs(title="Residuals in observational order",
+         x="Observation rder", y="Residuals (Units)")
+  
+  # Now check to see which customers the models fits the worst
+  diagnostics %>% arrange(desc(abs(residual))) %>% head(3)
+
+
 ```
 
+```{r}
+# Quadratic Checks
+# essentially, keep Dollar12 if Dollar12^2 is included
+quadraticModel <- lm(Amount ~ Freq12 + Dollar12 + I(Dollar12^2), data = clothing_data)
+summary(quadraticModel)
+```
+
+```{r}
+# R2 and se are used to describe the fit on the training data.
+# to predict on new data a 60:40 model training/testing split to be used
+# then compare the testing of the final and full model
+set.seed(25105688)
+train_rows <-sample(nrow(clothing_data), size=round(0.6 * nrow(clothing_data)))
+train_data <- clothing_data[train_rows, ]
+test_data <- clothing_data[-train_rows, ]
+
+final_train <-lm(formula(fullModel), data=train_data)
+full_train <- lm(Amount ~., data = train_data)
+
+mse <- function(fit, data) mean((data$Amount - predict(fit, newdata = data))^2)
+tibble(
+  model = c("Final", "Full (6 Features)"),
+  trainMse = c(mse(final_train, train_data), mse(full_train, train_data)),
+  testMse = c(mse(final_train, test_data), mse(full_train, test_data))
+)
+
+# Observed vs Fitted
+ggplot(diagnostics, aes(x=fitted, y=Amount)) +
+  geom_point() +
+  geom_abline(slope = 1, intercept = 0, linetype="dashed") +
+  labs(title="Observed v fitted amount, final model",
+       x="Fitted Amount (Units)", y="Observed Amount (Units)")
+```
 
