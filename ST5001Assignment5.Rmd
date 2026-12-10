@@ -253,11 +253,11 @@ confint(finishedModel)
 
 tibble(
   model = c("Full Features (6)", "Final"),
-  R2 = c(summary(finishedModel)$r.squared, summary(finishedModel)$r.squared),
-  adjustedR2 = c(summary(finishedModel)$adj.r.squared, summary(finishedModel)$adj.r.squared),
-  se = c(sigma(finishedModel), sigma(finishedModel)),
-  AIC = c(AIC(finishedModel), AIC(finishedModel)),
-  BIC = c(BIC(finishedModel), BIC(finishedModel))
+  R2 = c(summary(fullModel)$r.squared, summary(finishedModel)$r.squared),
+  adjustedR2 = c(summary(fullModel)$adj.r.squared, summary(finishedModel)$adj.r.squared),
+  se = c(sigma(fullModel), sigma(finishedModel)),
+  AIC = c(AIC(fullModel), AIC(finishedModel)),
+  BIC = c(BIC(fullModel), BIC(finishedModel))
 )
 ```
 
@@ -287,7 +287,7 @@ diagnostics %>%
   ggplot(aes(x = value, y = residual)) +
   geom_point() +
   geom_hline(yintercept = 0, linetype="dashed") + 
-  geom_smooth(method="loess", se=FALSE, formula = y -x) +
+  geom_smooth(method="loess", se=FALSE, formula = y ~ x) +
   facet_wrap(~ feature, scales="free_x") +
   labs(title="Residuals v every other feature", x="Feature value", y="Residuals (units)")
 
@@ -331,7 +331,7 @@ train_rows <-sample(nrow(clothing_data), size=round(0.6 * nrow(clothing_data)))
 train_data <- clothing_data[train_rows, ]
 test_data <- clothing_data[-train_rows, ]
 
-final_train <-lm(formula(fullModel), data=train_data)
+final_train <-lm(formula(finishedModel), data=train_data)
 full_train <- lm(Amount ~., data = train_data)
 
 mse <- function(fit, data) mean((data$Amount - predict(fit, newdata = data))^2)
