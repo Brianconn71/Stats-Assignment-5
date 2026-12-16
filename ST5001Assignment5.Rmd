@@ -6,13 +6,12 @@ output: html_document
 ---
 
 ```{r}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+```
+
+```{r}
 # Adding required libraries
 library(tidyverse)
-library(ggridges)
-library(viridis)
-library(ggpubr)
-library(table1)
-library(car)
 library(GGally)
 library(leaps)
 library(glmnet)
@@ -82,11 +81,6 @@ fullModel <- lm(Amount ~ ., data=clothing_data)
 summary(fullModel)
 ```
 
-```{r}
-# Variance inflation Factors
-# If value is above 5 it implies multicollineraity
-vif(fullModel)
-```
 
 ### Subset
 ```{r}
@@ -109,7 +103,6 @@ bestTable <- tibble(
   size = 1:6,
   R2 = round(subSetSummary$rsq, 4),
   adjustedR2 = round(subSetSummary$adjr2, 4),
-  Cp = round(subSetSummary$cp, 4),
   BIC = round(subSetSummary$bic, 4),
   AIC = round(bestAIC, 4),
 )
@@ -117,7 +110,6 @@ bestTable
 
 # what size is preferable to each
 c(adjustedR2 = which.max(subSetSummary$adjr2),
-  Cp = which.min(subSetSummary$cp),
   BIC = which.min(subSetSummary$bic),
   AIC = which.min(bestAIC))
 
@@ -410,7 +402,7 @@ finalModel <- lm(Amount ~ Freq12 + Dollar12, data = clothing_data)
 
 # creating customer1
 customer1 <- tibble(
-  recency = 6, Freq12 = 3, Dollar12 = 140, Freq24 = 4, Dollar24 = 225,
+  Recency = 6, Freq12 = 3, Dollar12 = 140, Freq24 = 4, Dollar24 = 225,
   Card = factor("No", levels = c("No", "Yes"))
 )
 
