@@ -349,3 +349,90 @@ ggplot(diagnostics, aes(x=fitted, y=Amount)) +
        x="Fitted Amount (Units)", y="Observed Amount (Units)")
 ```
 
+```{r}
+# Now we need to Bootstrap the final models parameters
+# This Bootstrap idea is too resample the 56 customers again with a replacement, we refit the model each time.
+# and use spread of 10,000 estimates as sampling distribution with no normality assumed.
+finalFormula <- Amount ~ Freq12 + Dollar12
+finalModel <- lm(finalFormula, data=clothing_data)
+
+n <- nrow(clothing_data)
+b <- 10000
+
+# Now to run the bootstrap resampling
+# set the seed as student id
+set.seed(25105688)
+boot_coefficient <- t(replicate(b, {
+  rows <- sample(n, size=n, replace = TRUE)
+  coef(lm(finalFormula, data=clothing_data[rows, ]))
+}))
+dim(boot_coefficient)
+head(boot_coefficient)
+```
+
+```{r}
+#Bootstrap estimates and 95% Confidence intervals
+bootstrap_summary = tibble(
+  term = colnames(boot_coefficient),
+  lm_est = coef(finalModel),
+  boot_mean = colMeans(boot_coefficient),
+  bias = colMeans(boot_coefficient) - coef(finalModel),
+  lm_se = summary(finalModel)$coefficients[, "Std. Error"],
+  boot_se = apply(boot_coefficient, 2, sd),
+  boot_lower = apply(boot_coefficient, 2, quantile, 0.025),
+  boot_upper = apply(boot_coefficient, 2, quantile, 0.975),
+  lm_lower = confint(finalModel)[, 1],
+  lm_upper = confint(finalModel)[, 2],
+)
+print(bootstrap_summary, width=Inf)
+```
+
+```{r}
+# Plot the bootstrap
+# Solid line is for the original estimate made and dashed line is for 95% bootstrap confidence.
+bootstrap_long <- as_tibble(boot_coefficient) %>%
+  pivot_longer(everything(), names_to = "term", values_to = "estimate")
+
+ggplot(bootstrap_long, aes(x=estimate)) +
+  geom_histogram(bins=40, colour = "green") +
+  geom_vline(data = bootstrap_summary, aes(xintercept = lm_est)) +
+  geom_vline(data = bootstrap_summary, aes(xintercept = boot_lower), linetype = "dashed") +
+  geom_vline(data = bootstrap_summary, aes(xintercept = boot_upper), linetype = "dashed") +
+  facet_wrap(~ term, scales = "free") +
+  labs(title="Bootstrap Distribution of Final Model parameters",
+       x="Estimate", y="Count")
+```
+
+```{r}
+# Final stage is to make a prediction for 1 customer and have interval estimates
+# using predict with interval = "Confidence" / "Prediction"
+finalModel <- lm(Amount ~ Freq12 + Dollar12, data = clothing_data)
+
+# creating customer1
+customer1 <- tibble(
+  recency = 6, Freq12 = 3, Dollar12 = 140, Freq24 = 4, Dollar24 = 225,
+  Card = factor("No", levels = c("No", "Yes"))
+)
+
+# Make prediction
+predict(finalModel, newdata = customer1)
+
+# 95% confidence Interval range is for mean amount of all customers with features
+predict(finalModel, newdata = customer1, interval = "confidence" , level = 0.95)
+
+# 95% confidence Interval range is for the amount this new customer will spend
+predict(finalModel, newdata = customer1, interval = "prediction" , level = 0.95)
+
+# Sde by side table for comparison
+bind_rows(
+  as_tibble(predict(finalModel, customer1, interval="confidence")) %>% mutate(interval = "95% Confidence Interval (Mean)"),
+  as_tibble(predict(finalModel, customer1, interval="prediction")) %>% mutate(interval = "95% prediction Interval (Individual)")
+) %>%
+  select(interval, fit, lwr, upr) %>%
+  mutate(width = upr - lwr)
+
+# final comparison on what the customer actually spent
+clothing_data[1,]
+clothing_data$Amount[1] - predict(finalModel, newdata = customer1)
+```
+
