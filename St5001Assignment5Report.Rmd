@@ -1,0 +1,311 @@
+---
+title: "ST5001Assignment5Report"
+author: "Brian Connolly - 25105688"
+date: "`r Sys.Date()`"
+output:
+  html_document: default
+  word_document: default
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.height = 3.2, fig.width = 6.5)
+```
+
+```{r packages}
+# Adding required libraries
+library(tidyverse)
+library(GGally)
+library(leaps)
+library(glmnet)
+library(knitr)
+theme_set(theme_bw())
+```
+
+```{r data}
+clothing_data <- read.csv("clothing.csv") %>%
+  filter(!Amount %in% c(0, 1506000)) %>%
+  mutate(Card = factor(Card, levels = c(0, 1), labels = c("No", "Yes")))
+```
+
+# 1. Question of Interest
+
+<!--
+- Who wants to know what? (store manager, predicting the next purchase Amount)
+- Response and the six features, in a sentence or a small table.
+- The three questions you answer: (1) best model via subset selection,
+  (2) bootstrap check of the parameters, (3) interval estimate for customer 1.
+- Data cleaning: the 4 rows removed and why. n = 56.
+Aim: about half a page.
+-->
+
+# 2. Subjective Impressions / Exploratory Analysis
+
+```{r eda-pairs, fig.height = 6, fig.cap = "Matrix plot of the clothing data (n = 56)."}
+ggpairs(clothing_data)
+```
+
+```{r eda-cor}
+kable(round(cor(select(clothing_data, -Card)), 2),
+      caption = "Correlation matrix of the numeric variables.")
+```
+
+<!--
+- Which features look most related to Amount? Linear or curved?
+- Which features are strongly related to EACH OTHER (multicollinearity risk)?
+  Look at Dollar12 vs Dollar24 and Freq12 vs Freq24.
+- Skewness / unusual customers visible in the plots?
+- Does Card appear to matter on its own?
+- Full model: R2 / adj R2, which features are significant, and any sign of
+  multicollinearity or overfitting (e.g. features significant alone but not together).
+Aim: about 1 to 1.5 pages including the figure.
+-->
+
+```{r full-model}
+fullModel <- lm(Amount ~ ., data = clothing_data)
+```
+
+# 3. Formal Analysis
+
+## 3.1 Subset selection
+
+```{r subset-run}
+features <- setdiff(names(clothing_data), "Amount")
+
+# Best subset
+bestSubSet    <- regsubsets(Amount ~ ., data = clothing_data, nvmax = 6)
+subSetSummary <- summary(bestSubSet)
+bestAIC <- sapply(1:6, function(k) {
+  vars <- sub("CardYes", "Card", names(which(subSetSummary$which[k, -1])))
+  AIC(lm(reformulate(vars, response = "Amount"), data = clothing_data))
+})
+
+# Stepwise (AIC)
+nullModel <- lm(Amount ~ 1, data = clothing_data)
+fullScope <- formula(fullModel)
+backModel        <- step(fullModel, direction = "backward", trace = 0)
+forwardModel     <- step(nullModel, scope = fullScope, direction = "forward", trace = 0)
+backStepModel    <- step(fullModel, scope = fullScope, direction = "both", trace = 0)
+forwardStepModel <- step(nullModel, scope = fullScope, direction = "both", trace = 0)
+
+# Lasso
+x <- model.matrix(Amount ~ ., data = clothing_data)[, -1]
+y <- clothing_data$Amount
+set.seed(25105688)
+cvLasso <- cv.glmnet(x, y, alpha = 1, nfolds = 10)
+lassoVars <- function(s) {
+  b <- coef(cvLasso, s = s)[-1, 1]
+  sub("CardYes", "Card", names(b)[b != 0])
+}
+```
+
+```{r subset-table}
+tibble(Size  = 1:6,
+       Features = apply(subSetSummary$which[, -1], 1,
+                        function(r) paste(sub("CardYes", "Card", names(r)[r]), collapse = ", ")),
+       R2    = subSetSummary$rsq,
+       AdjR2 = subSetSummary$adjr2,
+       BIC   = subSetSummary$bic,
+       AIC   = bestAIC) %>%
+  kable(digits = 3, caption = "Best subset of each size, with model-choice statistics.")
+```
+
+```{r subset-compare}
+selected <- list(
+  "Best subset (AIC/BIC)"  = sub("CardYes", "Card", names(which(subSetSummary$which[which.min(bestAIC), -1]))),
+  "Best subset (adj R2)"   = sub("CardYes", "Card", names(which(subSetSummary$which[which.max(subSetSummary$adjr2), -1]))),
+  "Backward"               = attr(terms(backModel), "term.labels"),
+  "Forward"                = attr(terms(forwardModel), "term.labels"),
+  "Backward-stepwise"      = attr(terms(backStepModel), "term.labels"),
+  "Forward-stepwise"       = attr(terms(forwardStepModel), "term.labels"),
+  "Lasso (1-SE lambda)"    = lassoVars("lambda.1se"),
+  "Lasso (min lambda)"     = lassoVars("lambda.min"))
+t(sapply(selected, function(v) ifelse(features %in% v, "x", ""))) %>%
+  `colnames<-`(features) %>%
+  kable(caption = "Features selected by each method (x = included).")
+```
+
+```{r lasso-plot, fig.cap = "10-fold cross-validation error for the lasso."}
+plot(cvLasso)
+```
+
+<!--
+- Briefly say what each method does and the criterion it uses (one or two
+  sentences each, not a tutorial).
+- Which subset do most methods agree on? Where do they disagree (adj R2,
+  lasso lambda.min) and why? Think about how flat the criteria are between sizes.
+- Parsimony: justify the final subset.
+- Quadratic term: did you try it? What did the test show?
+-->
+
+## 3.2 Final model and interpretation
+
+```{r final-model}
+finishedModel <- lm(Amount ~ Freq12 + Dollar12, data = clothing_data)
+ct <- summary(finishedModel)$coefficients
+tibble(Term       = rownames(ct),
+       Estimate   = ct[, 1],
+       `Std. Error` = ct[, 2],
+       `t value`  = ct[, 3],
+       `p-value`  = format.pval(ct[, 4], digits = 3, eps = 0.001),
+       `95% CI`   = sprintf("(%.3f, %.3f)", confint(finishedModel)[, 1], confint(finishedModel)[, 2])) %>%
+  kable(digits = 3, caption = "Final model: estimates, standard errors, t-tests and 95% CIs.")
+```
+
+<!--
+- Write the fitted equation.
+- Interpret each slope "holding the other feature fixed", with its CI, in dollars.
+  Is the sign of Freq12 surprising? Why might it make sense given Dollar12 is in
+  the model? (Think: average spend per purchase.)
+- Intercept: is it meaningful here?
+- R2, adj R2, residual standard error (se), F-test: what do they tell the manager?
+-->
+
+## 3.3 Model diagnostics
+
+```{r diag-data}
+diagnostics <- clothing_data %>%
+  mutate(obs = row_number(),
+         fitted = fitted(finishedModel),
+         residual = resid(finishedModel))
+```
+
+```{r diag-fitted, fig.cap = "Residuals against fitted values."}
+ggplot(diagnostics, aes(fitted, residual)) +
+  geom_point() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_smooth(method = "loess", se = FALSE, formula = y ~ x) +
+  labs(x = "Fitted Amount ($)", y = "Residual ($)")
+```
+
+```{r diag-features, fig.height = 4, fig.cap = "Residuals against each numeric feature."}
+diagnostics %>%
+  select(residual, Recency, Freq12, Dollar12, Freq24, Dollar24) %>%
+  pivot_longer(-residual, names_to = "feature", values_to = "value") %>%
+  ggplot(aes(value, residual)) +
+  geom_point() +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_smooth(method = "loess", se = FALSE, formula = y ~ x) +
+  facet_wrap(~ feature, scales = "free_x") +
+  labs(x = "Feature value", y = "Residual ($)")
+```
+
+```{r diag-hist, fig.height = 2.8, fig.cap = "Histogram of the residuals."}
+ggplot(diagnostics, aes(residual)) +
+  geom_histogram(bins = 15, colour = "white") +
+  labs(x = "Residual ($)", y = "Count")
+```
+
+<!--
+- Go through LINE: Linearity, Independence (how the sample was collected),
+  Normality, Equal spread. For each: what the plot shows and whether the
+  assumption looks reasonable.
+- Name the customers with the largest residuals and what is unusual about them.
+- Consequences: which conclusions are robust, which are less reliable
+  (Week 10.4: predictions vs uncertainty estimates)?
+- Keep to 2-3 figures. Mention the others (residuals by card, in order) in a
+  sentence if they show nothing new.
+-->
+
+## 3.4 Predictive performance
+
+```{r performance}
+set.seed(25105688)
+train_rows <- sample(nrow(clothing_data), size = round(0.6 * nrow(clothing_data)))
+train_data <- clothing_data[train_rows, ]
+test_data  <- clothing_data[-train_rows, ]
+final_train <- lm(formula(finishedModel), data = train_data)
+full_train  <- lm(Amount ~ ., data = train_data)
+mse <- function(fit, data) mean((data$Amount - predict(fit, newdata = data))^2)
+tibble(Model = c("Final (2 features)", "Full (6 features)"),
+       `Training MSE` = c(mse(final_train, train_data), mse(full_train, train_data)),
+       `Testing MSE`  = c(mse(final_train, test_data),  mse(full_train, test_data))) %>%
+  kable(digits = 0, caption = "60:40 training/testing comparison.")
+```
+
+<!--
+- Training vs testing MSE: what does the gap say about overfitting?
+- Which model predicts new customers better, and by how much? (Mention the
+  split is noisy with 22 test customers.)
+- Put the error on a dollar scale (sqrt of MSE) next to typical Amounts.
+- Is the model good at prediction? Link to the prediction interval in 3.6.
+-->
+
+## 3.5 Bootstrap estimates (Q2)
+
+```{r bootstrap}
+finalFormula <- Amount ~ Freq12 + Dollar12
+n <- nrow(clothing_data); B <- 10000
+set.seed(25105688)
+boot_coefficient <- t(replicate(B, {
+  rows <- sample(n, size = n, replace = TRUE)
+  coef(lm(finalFormula, data = clothing_data[rows, ]))
+}))
+tibble(Term          = colnames(boot_coefficient),
+       `LS estimate` = coef(finishedModel),
+       `Boot mean`   = colMeans(boot_coefficient),
+       `LS SE`       = summary(finishedModel)$coefficients[, 2],
+       `Boot SE`     = apply(boot_coefficient, 2, sd),
+       `LS 95% CI`   = sprintf("(%.3f, %.3f)", confint(finishedModel)[, 1], confint(finishedModel)[, 2]),
+       `Boot 95% CI` = sprintf("(%.3f, %.3f)",
+                               apply(boot_coefficient, 2, quantile, 0.025),
+                               apply(boot_coefficient, 2, quantile, 0.975))) %>%
+  kable(digits = 3, caption = "Least squares vs bootstrap (B = 10,000, percentile CIs).")
+```
+
+```{r bootstrap-plot, fig.height = 2.8, fig.cap = "Bootstrap distributions; dashed lines mark the 95% percentile CI."}
+as_tibble(boot_coefficient) %>%
+  pivot_longer(everything(), names_to = "term", values_to = "estimate") %>%
+  group_by(term) %>%
+  mutate(lo = quantile(estimate, 0.025), hi = quantile(estimate, 0.975)) %>%
+  ggplot(aes(estimate)) +
+  geom_histogram(bins = 40, colour = "white") +
+  geom_vline(aes(xintercept = lo), linetype = "dashed") +
+  geom_vline(aes(xintercept = hi), linetype = "dashed") +
+  facet_wrap(~ term, scales = "free") +
+  labs(x = "Estimate", y = "Count")
+```
+
+<!--
+- One or two sentences on what the bootstrap does and why it needs no normality.
+- Do the bootstrap means confirm the estimates (bias small)?
+- Compare SEs and CI widths. Which are wider, and for which parameters?
+  Connect this to your diagnostics in 3.3.
+- Do the conclusions about significance change?
+-->
+
+## 3.6 Prediction for customer 1 (Q3)
+
+```{r prediction}
+customer1 <- tibble(Recency = 6, Freq12 = 3, Dollar12 = 140, Freq24 = 4, Dollar24 = 225,
+                    Card = factor("No", levels = c("No", "Yes")))
+bind_rows(
+  as_tibble(predict(finishedModel, customer1, interval = "confidence")) %>%
+    mutate(Interval = "95% confidence interval (mean)"),
+  as_tibble(predict(finishedModel, customer1, interval = "prediction")) %>%
+    mutate(Interval = "95% prediction interval (individual)")) %>%
+  select(Interval, Fit = fit, Lower = lwr, Upper = upr) %>%
+  kable(digits = 2, caption = "Predicted Amount for customer 1 (actual Amount = $30).")
+```
+
+<!--
+- Which interval answers Q3 and why (Week 9.4: mean vs individual)?
+- Interpret it in dollars for the manager, in the style of the Week 9.4 slide.
+- The lower limit is negative. What does that tell you about the model's
+  assumptions, and how would you report the interval sensibly?
+- Compare with the $30 the customer actually spent.
+-->
+
+# 4. Conclusion and Translation
+
+<!--
+- Plain-language answer for the manager: which customer information predicts
+  next spend, and how (in dollars).
+- How confident are we? Main limitations (n = 56, diagnostics, wide PI,
+  observational data so no causal claims).
+- One or two practical suggestions or next steps (e.g. more data, a transformed
+  response, average spend per visit as a derived feature).
+Aim: about half a page. No new results here.
+-->
+
+\newpage
